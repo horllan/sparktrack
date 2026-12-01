@@ -12,7 +12,6 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Compass,
   FolderKanban,
   Input,
   PlayCircle,
