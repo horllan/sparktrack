@@ -1,0 +1,77 @@
+name: Weekly Supabase Backup (free tier)
+
+# Encrypted logical backup of the SparkTrack Postgres database, kept as a
+# GitHub Actions artifact. See docs/BACKUP_RUNBOOK.md.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_BACKUP_DATABASE_URL  Supabase *session pooler* connection string
+#                                 (IPv4; the direct db.<ref>.supabase.co host is IPv6-only)
+#   BACKUP_ENCRYPTION_PASSPHRASE  long random passphrase used to encrypt the dump
+# Until both secrets exist the job exits early with a notice and does nothing.
+
+on:
+  schedule:
+    - cron: '17 2 * * 0' # Sundays 02:17 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: pg_dump → encrypted artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.SUPABASE_BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+    steps:
+      - name: Check secrets are configured
+        id: guard
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::notice::Backup skipped: add SUPABASE_BACKUP_DATABASE_URL and BACKUP_ENCRYPTION_PASSPHRASE secrets to enable it."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dump application schemas (custom format)
+        if: steps.guard.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          # pg_dump 17 can dump Supabase Postgres 15 and 17 servers.
+          docker run --rm -e DATABASE_URL -v "$PWD:/out" postgres:17 \
+            sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges \
+                     --schema=core --schema=evidence --schema=intelligence \
+                     --schema=governance --schema=analytics --schema=public \
+                     --schema=auth \
+                     --file=/out/sparktrack.dump'
+          ls -lh sparktrack.dump
+
+      - name: Encrypt dump (AES-256, symmetric)
+        if: steps.guard.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --symmetric --cipher-algo AES256 \
+              --output "sparktrack-${STAMP}.dump.gpg" sparktrack.dump <<< "$BACKUP_PASSPHRASE"
+          sha256sum "sparktrack-${STAMP}.dump.gpg" > "sparktrack-${STAMP}.sha256"
+          rm -f sparktrack.dump
+
+      - name: Upload encrypted backup
+        if: steps.guard.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sparktrack-db-${{ env.STAMP }}
+          path: |
+            sparktrack-${{ env.STAMP }}.dump.gpg
+            sparktrack-${{ env.STAMP }}.sha256
+          retention-days: 35
+          if-no-files-found: error

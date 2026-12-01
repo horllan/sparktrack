@@ -303,12 +303,14 @@ export class AuthPlatformService {
   }) {
     const normalizedEmail = payload.email.trim().toLowerCase();
     if (this.cache) {
-      const rl = await this.cache.checkRateLimit(
-        `sparktrack:rl:admin-register:${normalizedEmail}`,
-        5,
-        900,
-      );
-      if (!rl.allowed) {
+      // Per-email bucket plus a global bucket, so rotating emails can't be
+      // used to brute-force ADMIN_REGISTRATION_SECRET (the per-IP route limit
+      // in AuthModule is the third layer).
+      const [rl, globalRl] = await Promise.all([
+        this.cache.checkRateLimit(`sparktrack:rl:admin-register:${normalizedEmail}`, 5, 900),
+        this.cache.checkRateLimit('sparktrack:rl:admin-register:global', 20, 3600),
+      ]);
+      if (!rl.allowed || !globalRl.allowed) {
         throw new HttpException(
           'Too many operator registration attempts. Try again in 15 minutes.',
           HttpStatus.TOO_MANY_REQUESTS,

@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Inject, Module, Param, ParseUUIDPipe, Patch, Post, ServiceUnavailableException } from '@nestjs/common';
+import { RouteConfig } from '@nestjs/platform-fastify';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { LearnerOnboardingSchema, ConsentVerificationSchema, LearnerStageSchema, LearningGoalSchema } from '@sparktrack/contracts';
 import { ledgerQueries, type SparkTrackDatabase } from '@sparktrack/db';
@@ -220,6 +221,9 @@ class AuthController {
   }
 
   @Public()
+  // Strict per-IP limit via @fastify/rate-limit (on top of the Upstash buckets in
+  // AuthPlatformService.registerOperator): 5 attempts per hour per client IP.
+  @RouteConfig({ rateLimit: { max: 5, timeWindow: '1 hour' } })
   @Post('admin/register-operator')
   @ApiOperation({
     summary:
