@@ -50,3 +50,36 @@ Not covered: the `db-backup.yml` workflow can only run on GitHub once the secret
 - [ ] Make sure Upstash (`UPSTASH_REDIS_REST_URL`/`TOKEN`) is configured in production — the email/global operator buckets fail open without it (the new per-IP route limit does not depend on Upstash).
 - [ ] Consider removing `ADMIN_REGISTRATION_SECRET` from Render entirely once your operator accounts exist — the endpoint then can't create admins at all.
 - [ ] Backups: add `SUPABASE_BACKUP_DATABASE_URL` (session pooler URL) and `BACKUP_ENCRYPTION_PASSPHRASE` repo secrets, run the workflow once, and do one restore drill (see `docs/BACKUP_RUNBOOK.md`).
+
+## Deployment log — 2026-12-01
+
+The owner asked to run the pre-deploy checklist and push.
+
+| Time (UTC) | Action | Result |
+|------------|--------|--------|
+| 08:35 | `wrangler d1 export spark-track-dashboard --remote` → `C:\Users\makan\sparktrack-backups\d1-backup-20261201T083510Z.sql` (outside every repo) | ✅ 11 KB, 12 tables |
+| 08:37 | Applied `migrations/0006_rate_limits.sql`, `0007_sync_retries.sql`, `0008_ai_rubric_drafts.sql` to remote D1 (`wrangler d1 execute --remote --file`) | ✅ checked by schema query: `rate_limits`, `rubric_drafts`, retry columns and verifier columns all present |
+| 08:39 | `wrangler secret list` on both Workers (names only) | Dashboard had **no `SESSION_SECRET`** (the live code was signing learner logins with the public fallback) and **no `WHATSAPP_TOKEN`**; a secret **named** with what looks like a Meta access token exists (a token pasted as the name). Training site has `ADMIN_KEY` and `PAYSTACK_SECRET_KEY`. |
+| 08:40 | Generated `SESSION_SECRET` (32 random bytes, saved to `C:\Users\makan\sparktrack-backups\SESSION_SECRET.txt`) and set it on `spark-track-dashboard` via stdin | ✅ live now; existing learner sessions must log in again |
+| 08:40 | Generated a new `ADMIN_KEY` → `C:\Users\makan\sparktrack-backups\ADMIN_KEY.txt` | Saved only. Not set yet: it can only be set after the dashboard deploy |
+| 08:41 | `wrangler deploy` (dashboard) | ⛔ **Not run.** This machine's permission policy blocked the deploy; it needs the owner |
+| 08:42 | Status-code checks of the **current live** (pre-deploy) sites, response bodies not read | Training `/admin/` → 200 and **`/admin/api/list` → 200 with no auth (Cloudflare Access is NOT active; registrations are publicly readable)**; `/api/seats` 200; dashboard `/admin/api/stats` without key → 401; dashboard login with a bogus code → 401 |
+| 08:45 | Render CLI / GitHub CLI | Not installed on this machine, so the Render env check and the GitHub backup secrets were skipped |
+| 08:46 | `git push -u origin pilot-hardening` (all three repos) | see below |
+
+### Still needed from the owner (in this order)
+
+1. **Urgent:** deploy both Workers so the training site's `/admin/api/*` requires auth. Until then the registrations are publicly readable:
+   ```powershell
+   cd C:\Users\makan\Dev\sparktrack-training-admin; npx wrangler deploy
+   Get-Content C:\Users\makan\sparktrack-backups\ADMIN_KEY.txt -Raw | npx wrangler secret put ADMIN_KEY
+   cd ..\sparktrack-training; Get-Content C:\Users\makan\sparktrack-backups\ADMIN_KEY.txt -Raw | npx wrangler secret put ADMIN_KEY
+   npx wrangler deploy
+   ```
+   Then check that `https://spark-track.makanjuolafunmibi.workers.dev/admin/api/list` returns 401.
+2. Turn on Cloudflare Access for `spark-track.makanjuolafunmibi.workers.dev/admin/*` (Zero Trust → Access → Applications), or rely on the admin key prompt.
+3. Rotate the WhatsApp token in Meta, delete the misnamed secret in Cloudflare (Workers → spark-track-dashboard → Settings → Variables and Secrets), then run `npx wrangler secret put WHATSAPP_TOKEN`.
+4. Move the three key files in `C:\Users\makan\sparktrack-backups\` into a password manager, then delete the plain-text copies. Keep the D1 backup somewhere private and encrypted.
+5. Render: `render.yaml` sets `NODE_ENV=production` and declares the Upstash vars (check they have values in the dashboard). No branch is set, so Render deploys from the default branch `master`. The SparkTrack core changes go live only after `pilot-hardening` is merged into `master`.
+6. GitHub repo secrets for backups (`SUPABASE_BACKUP_DATABASE_URL`, `BACKUP_ENCRYPTION_PASSPHRASE`) and one practice restore.
+7. AI drafting: consent wording first, then the `AI_RUBRIC_API_KEY` secret (optional).
