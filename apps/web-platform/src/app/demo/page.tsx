@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { BehaviouralSignal } from '@sparktrack/contracts';
 import {
@@ -33,6 +33,7 @@ import {
   type DemoTrainingMilestone,
 } from '../../lib/demo-case-studies';
 import { PortfolioQrBadge } from '../../components/portfolio-qr-badge';
+import { DemoTourBar } from '../../components/demo-tour-bar';
 import {
   AnimatedTelemetryBars,
   CapabilityRadarChart,
@@ -161,7 +162,11 @@ function InteractiveDemoCenterContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [activePersona, setActivePersona] = useState<DemoPersona>('student');
+  // Read the starting role from the link synchronously so shared links open on the right step.
+  const [activePersona, setActivePersona] = useState<DemoPersona>(() => {
+    const r = searchParams.get('role');
+    return PERSONA_TABS.some((p) => p.id === r) ? (r as DemoPersona) : 'student';
+  });
   const [selectedCaseStudy, setSelectedCaseStudy] = useState<DemoCaseStudy>(DEMO_CASE_STUDIES[0]!);
   const [onboardingYear, setOnboardingYear] = useState<number>(DEMO_CASE_STUDIES[0]!.defaultOnboardingYear);
   const [selectedTrainingIds, setSelectedTrainingIds] = useState<string[]>(
@@ -207,11 +212,15 @@ function InteractiveDemoCenterContent() {
     );
   }, []);
 
+  const appliedCaseRef = useRef<string | null>(null);
   useEffect(() => {
     const caseParam = searchParams.get('case');
     const roleParam = searchParams.get('role') as DemoPersona | null;
-    if (caseParam) {
+    // Only re-select when the URL names a different case, so syncing the URL
+    // (below) never resets the visitor's simulated trainings and projects.
+    if (caseParam && caseParam !== appliedCaseRef.current) {
       const found = DEMO_CASE_STUDIES.find((c) => c.id === caseParam || c.learnerId === caseParam);
+      appliedCaseRef.current = caseParam;
       if (found) handleSelectCaseStudy(found);
     }
     if (roleParam && PERSONA_TABS.some((p) => p.id === roleParam)) {
@@ -341,6 +350,15 @@ function InteractiveDemoCenterContent() {
     }
   }
 
+  // Keep the current case + role in the URL so any step can be shared or bookmarked.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('case', selectedCaseStudy.id);
+    appliedCaseRef.current = selectedCaseStudy.id;
+    url.searchParams.set('role', activePersona);
+    window.history.replaceState(null, '', url.toString());
+  }, [activePersona, selectedCaseStudy.id]);
+
   const activePersonaMeta = PERSONA_TABS.find((p) => p.id === activePersona) ?? PERSONA_TABS[0]!;
   const currentStepIndex = PERSONA_TABS.findIndex((p) => p.id === activePersona);
   const visibleReportKeys = REPORT_TABS.find((t) => t.id === reportTab)?.keys ?? REPORT_SECTION_KEYS;
@@ -351,7 +369,7 @@ function InteractiveDemoCenterContent() {
   }, [schoolYearFilter]);
 
   return (
-    <main className="min-h-screen bg-slate-50/60 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
+    <main className="min-h-screen bg-slate-50/60 px-4 pb-40 pt-6 sm:px-6 sm:pt-8 lg:px-10">
       <div className="mx-auto max-w-[1440px] space-y-6">
         {/* INTERACTIVE DEMO HEADER */}
         <section className="rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-spark-950 p-6 text-white shadow-2xl sm:p-8">
@@ -1590,6 +1608,16 @@ function InteractiveDemoCenterContent() {
           </Card>
         )}
       </div>
+      <DemoTourBar
+        steps={PERSONA_TABS.map((p) => ({ id: p.id, label: p.label, headline: p.headline, talkingPoint: p.talkingPoint }))}
+        activeId={activePersona}
+        onChange={(id) => {
+          setActivePersona(id as DemoPersona);
+          document.getElementById('demo-persona-steps')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+        caseName={selectedCaseStudy.fullName}
+        shareUrl={typeof window !== 'undefined' ? `${window.location.origin}/demo?case=${selectedCaseStudy.id}&role=${activePersona}` : ''}
+      />
     </main>
   );
 }

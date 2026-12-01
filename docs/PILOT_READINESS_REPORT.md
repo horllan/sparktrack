@@ -139,3 +139,7 @@ No rollback needed. Cloudflare Access is still **not** active on `/admin/*`; the
 Screenshots (local build, synthetic/empty data) in `docs/screenshots/`: `before-landing.jpg`, `before-admin.jpg`, `console-admin-overview-dark.jpg`, `console-admin-cohorts-dark.jpg`, `console-command-palette.jpg`, `console-school-dark.jpg`, `console-mentor-dark.jpg`, `console-student-light.jpg`.
 
 Validation: `tsc --noEmit` ✅, `next lint` ✅ (no warnings).
+| D3 | **School, mentor, parent and student dashboards on the console.** School and mentor get a console page header with action buttons and KPI tiles (learners, guardian-consent coverage, verified evidence, active cohorts / review queue, strengths selected, quality rating). Parent and student keep their warm hero in light mode, made more compact. | `(school)/…/page.tsx`, `(mentor)/…/page.tsx`, `(parent)/…/page.tsx`, `(student)/…/page.tsx` | Done |
+| D4 | **Guided demo tour.** A sticky tour bar on `/demo` with clickable step progress, Back/Next, ←/→ keys, optional auto-play (12 s per step, off for reduced-motion users), "Share step" (copies a link that opens that exact case and role), and a call to action on the last step ("Start a learner profile", "Bring it to your school"). The URL now carries `?case=&role=` so every step is linkable. | `components/demo-tour-bar.tsx` (new), `app/demo/page.tsx` | Done |
+
+More screenshots: `console-parent-light.jpg`, `demo-tour-step1.jpg`, `demo-tour-final-cta.jpg`.

@@ -20,6 +20,7 @@ import {
   UsersRound,
 } from '@sparktrack/ui';
 import { createClient } from '../../../../lib/supabase/client';
+import { KpiTile, PageHeader } from '../../../../components/console/primitives';
 import {
   CapabilityRadarChart,
   SignalDonutChart,
@@ -169,20 +170,13 @@ export default function MentorDashboardPage() {
   }
 
   return (
-    <main className="min-h-screen px-4 py-8 sm:px-6 lg:px-10">
-      <div className="mx-auto max-w-7xl space-y-8">
-        <div className="spark-enter flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-8">
-          <div>
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-spark-700">Mentor workspace</p>
-            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-              Help young people see their progress.
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-              Review learner work in under 3 minutes, share encouraging feedback, and notice strengths as they develop.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2.5">
-            <Link href="/demo?role=mentor">
+    <main className="console-grid-glow px-4 py-6 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-[1480px] space-y-6">
+        <PageHeader
+          eyebrow="Mentor workspace"
+          title="Review queue"
+          description="Review learner work in about 3 minutes, give encouraging feedback and verify growing strengths."
+          actions={<><Link href="/demo?role=mentor">
               <Button variant="outline">
                 <PlayCircle size={16} className="mr-1.5" />
                 Interactive Mentor Demo
@@ -190,8 +184,12 @@ export default function MentorDashboardPage() {
             </Link>
             <Button variant="outline" onClick={() => void loadQueue()}>
               Refresh Review Queue ({queue.length})
-            </Button>
-          </div>
+            </Button></>}
+        />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <KpiTile label="Awaiting your review" value={queue.length} sub={queue.length ? 'Oldest first' : 'Queue is clear'} tone={queue.length ? 'amber' : 'green'} />
+          <KpiTile label="Strengths selected" value={Object.keys(selectedSignals).length} sub="In the current observation" tone="violet" />
+          <KpiTile label="Quality rating" value={`${Math.round(Number(qualityScore) * 100)}%`} sub="Current observation" tone="cyan" />
         </div>
 
         {error && (

@@ -23,7 +23,7 @@ export function PageHeader({
         <h1 className="mt-1 text-[22px] font-bold tracking-tight text-[var(--console-text)]">{title}</h1>
         {description && <p className="mt-1 max-w-3xl text-[13px] text-[var(--console-muted)]">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 [&_button]:h-9 [&_button]:rounded-lg [&_button]:px-3 [&_button]:text-[12px]">{actions}</div>}
     </div>
   );
 }

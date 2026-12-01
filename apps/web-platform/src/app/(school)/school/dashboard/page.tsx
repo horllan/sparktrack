@@ -23,6 +23,7 @@ import {
   UsersRound,
 } from '@sparktrack/ui';
 import { createClient } from '../../../../lib/supabase/client';
+import { KpiTile, PageHeader } from '../../../../components/console/primitives';
 import {
   AnimatedTelemetryBars,
   CapabilityRadarChart,
@@ -338,25 +339,13 @@ export default function SchoolDashboardPage() {
   }
 
   return (
-    <main className="min-h-screen px-4 py-8 sm:px-6 lg:px-10">
-      <div className="mx-auto max-w-7xl space-y-7">
-        {/* Modern School Insights Hero Header */}
-        <div className="spark-enter flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-200/80 bg-white/90 p-6 shadow-[0_18px_45px_-28px_rgba(15,23,42,0.28)] backdrop-blur sm:p-8">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-spark-200 bg-spark-50 px-3 py-1 text-xs font-semibold text-spark-700">
-              <Compass className="h-3.5 w-3.5" />
-              <span>School &amp; Partner Insights</span>
-            </div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-              See how your learners are growing.
-            </h1>
-            <p className="max-w-2xl text-sm leading-6 text-slate-600">
-              Register under-18 learners from JSS1 onwards, including learners outside formal education, link guardian
-              contacts for NDPA compliance, and track cohort capability progression across your institution.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2.5">
-            <Link href="/demo?role=school">
+    <main className="console-grid-glow px-4 py-6 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-[1480px] space-y-6">
+        <PageHeader
+          eyebrow="School workspace"
+          title="School overview"
+          description="Register learners, link guardian consent and follow capability growth across your cohorts."
+          actions={<><Link href="/demo?role=school">
               <Button variant="outline">
                 <PlayCircle className="mr-1.5 h-4 w-4" />
                 Interactive School Demo
@@ -372,8 +361,13 @@ export default function SchoolDashboardPage() {
             <Button variant="outline" disabled={busy} onClick={() => void loadAnalytics()}>
               <RefreshCw className={`mr-1.5 h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
               {busy ? 'Refreshing…' : 'Refresh Data'}
-            </Button>
-          </div>
+            </Button></>}
+        />
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <KpiTile label="Learners" value={data?.totals.totalLearners ?? students.length} sub={`${students.length} on your roster`} tone="blue" />
+          <KpiTile label="Guardian consent verified" value={data?.totals.verifiedConsentLearners ?? 0} sub={data?.totals.totalLearners ? `${Math.round(((data.totals.verifiedConsentLearners ?? 0) / Math.max(1, data.totals.totalLearners)) * 100)}% of learners` : 'NDPA consent status'} tone="green" />
+          <KpiTile label="Verified evidence" value={data?.totals.sealedArtifacts ?? 0} sub="Sealed projects & assessments" tone="cyan" />
+          <KpiTile label="Active cohorts" value={data?.totals.activeCohorts ?? 0} sub={data ? (data.ledgerAudit.allValid ? 'Ledger integrity verified' : 'Ledger check needs review') : 'Waiting for data'} tone={data && !data.ledgerAudit.allValid ? 'amber' : 'violet'} />
         </div>
 
         {error && (
