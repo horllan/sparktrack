@@ -94,47 +94,17 @@ export interface DemoCaseStudy {
   }>;
 }
 
-export const DEMO_ACCOUNTS = [
-  {
-    role: 'LEARNER',
-    label: 'Student / Explorer Demo',
-    email: 'student@sparktrack.africa',
-    password: 'SparkTrackDemo!2026',
-    name: 'Chidi Okafor (13yo JSS3)',
-    href: '/student/dashboard',
-  },
-  {
-    role: 'PARENT',
-    label: 'Parent / Guardian Demo',
-    email: 'guardian@sparktrack.africa',
-    password: 'SparkTrackDemo!2026',
-    name: 'Mrs. Ngozi Okafor',
-    href: '/parent/dashboard',
-  },
-  {
-    role: 'MENTOR',
-    label: 'Mentor / Verifier Demo',
-    email: 'mentor@sparktrack.africa',
-    password: 'SparkTrackDemo!2026',
-    name: 'Dr. Amina Bello',
-    href: '/mentor/dashboard',
-  },
-  {
-    role: 'SCHOOL_ADMIN',
-    label: 'School / Partner Demo',
-    email: 'school@sparktrack.africa',
-    password: 'SparkTrackDemo!2026',
-    name: "Queen's College Innovation Hub",
-    href: '/school/dashboard',
-  },
-  {
-    role: 'SUPER_ADMIN',
-    label: 'Operations Console Demo',
-    email: 'admin@sparktrack.africa',
-    password: 'SparkTrackDemo!2026',
-    name: 'SparkTrack Operations Lead',
-    href: '/admin/dashboard',
-  },
+/**
+ * Role tours for the public demo. These are READ-ONLY views over the sample
+ * case studies in this file — no credentials, no real sign-in. (Previously
+ * this list held demo account passwords, which shipped in the browser bundle.)
+ */
+export const DEMO_ROLE_TOURS = [
+  { persona: 'student', label: 'Student / Explorer', name: 'Chidi Okafor (13yo JSS3)' },
+  { persona: 'parent', label: 'Parent / Guardian', name: 'Mrs. Ngozi Okafor' },
+  { persona: 'mentor', label: 'Mentor / Verifier', name: 'Dr. Amina Bello' },
+  { persona: 'school', label: 'School / Partner', name: "Queen's College Innovation Hub" },
+  { persona: 'verifier', label: 'Public Portfolio Check', name: 'Employer / university view' },
 ] as const;
 
 export const SKILL_LABELS: Record<string, { name: string; category: string }> = {

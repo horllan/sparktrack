@@ -25,14 +25,13 @@ import {
   UsersRound,
 } from '@sparktrack/ui';
 import {
-  DEMO_ACCOUNTS,
+  DEMO_ROLE_TOURS,
   DEMO_CASE_STUDIES,
   computeDemoState,
   type DemoCaseStudy,
   type DemoProjectArtifact,
   type DemoTrainingMilestone,
 } from '../../lib/demo-case-studies';
-import { createClient } from '../../lib/supabase/client';
 import { PortfolioQrBadge } from '../../components/portfolio-qr-badge';
 import {
   AnimatedTelemetryBars,
@@ -193,7 +192,6 @@ function InteractiveDemoCenterContent() {
 
   // Live Auth Sandbox Drawer State
   const [showLiveLoginDrawer, setShowLiveLoginDrawer] = useState(false);
-  const [signingInRole, setSigningInRole] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
 
   const handleSelectCaseStudy = useCallback((cs: DemoCaseStudy) => {
@@ -333,21 +331,13 @@ function InteractiveDemoCenterContent() {
     );
   }
 
-  async function handleLiveAccountSignIn(account: (typeof DEMO_ACCOUNTS)[number]) {
-    setSigningInRole(account.role);
-    try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.signInWithPassword({
-        email: account.email,
-        password: account.password,
-      });
-      if (error) {
-        setNotice('Live workspace accounts are not active right now. You can explore every feature right here in the interactive demo.');
-      } else {
-        router.push(account.href);
-      }
-    } finally {
-      setSigningInRole(null);
+  // Read-only role tour: switches the interactive demo to that persona using
+  // sample data only. No authentication happens on the demo page.
+  function openRoleTour(persona: DemoPersona) {
+    setActivePersona(persona);
+    setShowLiveLoginDrawer(false);
+    if (typeof window !== 'undefined') {
+      document.getElementById('demo-persona-steps')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
 
@@ -397,7 +387,7 @@ function InteractiveDemoCenterContent() {
                 className="border-slate-700 bg-slate-800/90 text-xs font-bold text-white hover:bg-slate-700"
               >
                 <LogIn size={14} className="mr-1.5" />
-                {showLiveLoginDrawer ? 'Hide Role Workspaces' : 'Open Role Workspaces'}
+                {showLiveLoginDrawer ? 'Hide Role Tours' : 'Tour Each Role'}
               </Button>
             </div>
           </div>
@@ -406,15 +396,15 @@ function InteractiveDemoCenterContent() {
           {showLiveLoginDrawer && (
             <div className="mt-5 rounded-2xl border border-slate-700 bg-slate-900/95 p-4">
               <div className="mb-3">
-                <p className="text-xs font-bold text-white">Open Full Role Dashboards</p>
+                <p className="text-xs font-bold text-white">Tour each role with sample data</p>
                 <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
-                  Switch directly into the full workspace for any role below:
+                  Read-only views built from the sample profiles below. Nothing here signs in or touches real accounts.
                 </p>
               </div>
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-                {DEMO_ACCOUNTS.map((acc) => (
+                {DEMO_ROLE_TOURS.map((acc) => (
                   <div
-                    key={acc.role}
+                    key={acc.persona}
                     className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs"
                   >
                     <div>
@@ -423,11 +413,10 @@ function InteractiveDemoCenterContent() {
                     </div>
                     <Button
                       size="sm"
-                      disabled={signingInRole === acc.role}
-                      onClick={() => void handleLiveAccountSignIn(acc)}
+                      onClick={() => openRoleTour(acc.persona)}
                       className="mt-3 w-full bg-spark-600 text-xs font-bold text-white hover:bg-spark-500"
                     >
-                      {signingInRole === acc.role ? 'Opening…' : 'Open Workspace'}
+                      View as this role
                     </Button>
                   </div>
                 ))}
@@ -484,7 +473,7 @@ function InteractiveDemoCenterContent() {
           </div>
 
           {/* GUIDED TOUR ROLE PERSPECTIVE STEPPER (1 to 5) */}
-          <div className="mt-6 border-t border-slate-800 pt-5">
+          <div id="demo-persona-steps" className="mt-6 scroll-mt-24 border-t border-slate-800 pt-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-spark-300">
                 2. Choose a Role View (Step {currentStepIndex + 1} of 5):

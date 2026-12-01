@@ -25,7 +25,15 @@ export const DEMO_IDS = {
   zainabLearnerId: '11111111-1111-4111-8111-111111111116',
 } as const;
 
-const DEMO_PASSWORD = 'SparkTrackDemo!2026';
+// Demo account password comes from the environment, never from source control.
+// Set SEED_DEMO_PASSWORD (16+ chars) for local/staging seeding only; never seed demo accounts into production.
+const DEMO_PASSWORD = (() => {
+  const v = process.env.SEED_DEMO_PASSWORD ?? '';
+  if (v.length < 16) {
+    throw new Error('SEED_DEMO_PASSWORD must be set (16+ characters) to seed demo accounts.');
+  }
+  return v;
+})();
 
 async function ensureSupabaseAuthUser(params: {
   id: string;
@@ -551,11 +559,11 @@ async function main() {
     }
 
     console.log('✓ Seeded SparkTrack 4-Case-Study Presentation & Production Demo Ecosystem:');
-    console.log(`  • Student Demo:   student@sparktrack.africa  / ${DEMO_PASSWORD} (${DEMO_IDS.explorerLearnerId})`);
-    console.log(`  • Guardian Demo:  guardian@sparktrack.africa / ${DEMO_PASSWORD} (${DEMO_IDS.guardianId})`);
-    console.log(`  • Mentor Demo:    mentor@sparktrack.africa   / ${DEMO_PASSWORD} (${DEMO_IDS.mentorId})`);
-    console.log(`  • School Demo:    school@sparktrack.africa   / ${DEMO_PASSWORD} (${DEMO_IDS.schoolAdminId})`);
-    console.log(`  • Admin Demo:     admin@sparktrack.africa    / ${DEMO_PASSWORD} (${DEMO_IDS.superAdminId})`);
+    console.log(`  • Student Demo:   student@sparktrack.africa  / (SEED_DEMO_PASSWORD) (${DEMO_IDS.explorerLearnerId})`);
+    console.log(`  • Guardian Demo:  guardian@sparktrack.africa / (SEED_DEMO_PASSWORD) (${DEMO_IDS.guardianId})`);
+    console.log(`  • Mentor Demo:    mentor@sparktrack.africa   / (SEED_DEMO_PASSWORD) (${DEMO_IDS.mentorId})`);
+    console.log(`  • School Demo:    school@sparktrack.africa   / (SEED_DEMO_PASSWORD) (${DEMO_IDS.schoolAdminId})`);
+    console.log(`  • Admin Demo:     admin@sparktrack.africa    / (SEED_DEMO_PASSWORD) (${DEMO_IDS.superAdminId})`);
   } finally {
     await db.destroy();
   }

@@ -108,3 +108,23 @@ Live checks (status codes only, no PII fetched):
 | dashboard `/admin/api/provision` with the new key and an empty body | ✅ 400 (key accepted, validation error as expected) |
 
 No rollback needed. Cloudflare Access is still **not** active on `/admin/*`; the admin pages now ask for the admin key. Remaining owner actions are unchanged from the list above, except item 1 (deploy), which is done.
+
+## Security finding — demo account passwords in the browser bundle (2026-12-01)
+
+| # | Severity | Finding |
+|---|----------|---------|
+| S7 | **Critical** | `apps/web-platform/src/lib/demo-case-studies.ts` exported `DEMO_ACCOUNTS` with **plain-text passwords for five accounts, including `SUPER_ADMIN`** (`admin@sparktrack.africa`). The `/demo` page signed in with them client-side, so they ship in the public JS bundle. The file is on `master` (since `da08658`, 2026-11-08), which Vercel deploys. `packages/db/src/seed.ts` held the same password in source. |
+
+**Verification status.** Confirmed in source and on `master`. I could not check the live bundle: the production web URL isn't recorded in the repo (`sparktrack.vercel.app` returns "deployment unavailable"; `sparktrack.africa` doesn't resolve). I did **not** try signing in to production with the demo password; signing in with credentials is something the owner must do. Assume it's exposed if the production Supabase project was ever seeded with `packages/db/src/seed.ts`.
+
+**Code fix (branch `design-console`, not deployed):**
+- `DEMO_ACCOUNTS` replaced by `DEMO_ROLE_TOURS`: no emails, no passwords.
+- The demo's "Open Role Workspaces" sign-in becomes **"Tour Each Role"**. It switches the interactive demo to that persona using sample data only, with no authentication on the demo page. Checked locally: the Parent tour button opens the Parent step.
+- `seed.ts` now reads `SEED_DEMO_PASSWORD` (16+ chars) from the environment and refuses to run without it. The startup log prints no passwords.
+
+**Containment options (owner decision, in Supabase → Authentication → Users for the production project):**
+1. **Fastest, recommended now:** for each `*@sparktrack.africa` demo user (student, guardian, mentor, school, **admin**), *reset the password* to a random value nobody knows, or *delete* the user if it isn't needed. Do `admin@sparktrack.africa` first.
+2. Or demote it: set `core.users.role` for the admin demo user from `SUPER_ADMIN` to a non-privileged role (e.g. `LEARNER`) and keep the account for demos.
+3. Then deploy the fixed web build (merge `design-console`, or cherry-pick commit "security(demo)…" onto `master`) so the old passwords stop shipping in the bundle.
+4. Review Supabase auth logs for sign-ins to these accounts since 2026-11-08, and the operator audit trail (`governance` activity log) for actions by the admin demo user.
+5. The password remains in git history; treat it as permanently public (rotation, not history rewriting, is what matters).
