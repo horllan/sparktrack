@@ -128,3 +128,14 @@ No rollback needed. Cloudflare Access is still **not** active on `/admin/*`; the
 3. Then deploy the fixed web build (merge `design-console`, or cherry-pick commit "security(demo)…" onto `master`) so the old passwords stop shipping in the bundle.
 4. Review Supabase auth logs for sign-ins to these accounts since 2026-11-08, and the operator audit trail (`governance` activity log) for actions by the admin demo user.
 5. The password remains in git history; treat it as permanently public (rotation, not history rewriting, is what matters).
+
+## Design upgrade — SparkTrack Console (branch `design-console`)
+
+| Step | Change | Files | Status |
+|------|--------|-------|--------|
+| D1 | **Console design system and app layout** for every logged-in workspace (admin, school, mentor, parent dashboard, student dashboard), in the style of security vendor portals: fixed left sidebar grouped by Monitor / Programmes / Intelligence; collapsible sidebar; sticky top bar with breadcrumb; **⌘K / Ctrl+K command menu** (`/` also opens it); dark/light toggle saved per role (operator roles default **dark**, family/learner default **light**); online/offline indicator; account menu. Public pages keep the friendly marketing look. Dark mode works by remapping Tailwind colour tokens under `[data-console-theme="dark"]`, so existing pages adapt without a rewrite. Fixed a global CSS bug where `button { font: inherit }` (unlayered) overrode every text-size utility on buttons. | `components/console/*` (new), `components/site-chrome.tsx` (new), `app/layout.tsx`, `app/globals.css`, `packages/ui/src/index.ts` (icons) | Done |
+| D2 | **Admin dashboard rebuilt on the console**: tabs are now URL-driven (`?tab=`), so sidebar links, deep links and Back all work. New Operations overview: KPI tiles (active cohorts, learners enrolled vs seats, partners, open tickets), sortable/filterable cohort table with status chips and seat-fill bars, platform health panel (API, DB, cache, ledger integrity, API keys), support queue preview and quick actions. All existing admin workflows (cohorts, enrolment, partners, skills, tickets, system health) are kept and themed. | `app/(admin)/admin/dashboard/page.tsx`, `admin-overview.tsx` (new) | Done |
+
+Screenshots (local build, synthetic/empty data) in `docs/screenshots/`: `before-landing.jpg`, `before-admin.jpg`, `console-admin-overview-dark.jpg`, `console-admin-cohorts-dark.jpg`, `console-command-palette.jpg`, `console-school-dark.jpg`, `console-mentor-dark.jpg`, `console-student-light.jpg`.
+
+Validation: `tsc --noEmit` ✅, `next lint` ✅ (no warnings).

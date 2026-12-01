@@ -92,11 +92,14 @@ a {
   text-underline-offset: 3px;
 }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
+/* In @layer base so utility classes (text-xs, font-bold …) can still size controls. */
+@layer base {
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
 }
 
 button,
@@ -200,4 +203,199 @@ main code {
     box-shadow: none !important;
     break-inside: avoid;
   }
+}
+
+/* ==========================================================================
+   SparkTrack Console — logged-in workspace theme
+   Security-portal style (dense, calm, data-first). Dark by default for
+   operator roles, light available everywhere. Implemented by remapping the
+   Tailwind colour tokens inside [data-console-theme="dark"], so existing
+   utility classes (bg-white, text-slate-900, bg-emerald-100 …) adapt
+   without rewriting every page.
+   ========================================================================== */
+
+.console-root {
+  --console-bg: #f3f5f9;
+  --console-surface: #ffffff;
+  --console-surface-2: #f7f9fc;
+  --console-sidebar: #0b1220;
+  --console-sidebar-hover: #141e33;
+  --console-sidebar-active: #1b2a47;
+  --console-border: #dce4ef;
+  --console-text: #111c34;
+  --console-muted: #5b6b82;
+  --console-accent: #3b82f6;
+  --console-accent-2: #22d3ee;
+  --console-ok: #10b981;
+  --console-warn: #f59e0b;
+  --console-crit: #ef4444;
+  background: var(--console-bg);
+  color: var(--console-text);
+}
+
+[data-console-theme='dark'] {
+  color-scheme: dark;
+  --page-background: #070c18;
+  --surface: #0e1628;
+  --text-primary: #e6ebf4;
+  --text-secondary: #9aa8bf;
+  --border-subtle: #1f2b44;
+  --console-bg: #070c18;
+  --console-surface: #0e1628;
+  --console-surface-2: #121c32;
+  --console-sidebar: #060a14;
+  --console-sidebar-hover: #0f182b;
+  --console-sidebar-active: #15223d;
+  --console-border: #1f2b44;
+  --console-text: #e6ebf4;
+  --console-muted: #8b9ab3;
+
+  --color-slate-50: #0b1324;
+  --color-slate-100: #121c32;
+  --color-slate-200: #1f2b44;
+  --color-slate-300: #2c3b5a;
+  --color-slate-400: #6b7c99;
+  --color-slate-500: #8b9ab3;
+  --color-slate-600: #a9b5c9;
+  --color-slate-700: #c5cfdf;
+  --color-slate-800: #dde4ef;
+  --color-slate-900: #eef2f8;
+  --color-slate-950: #f8fafc;
+
+  --color-spark-50: rgba(59, 130, 246, 0.1);
+  --color-spark-100: rgba(59, 130, 246, 0.18);
+  --color-spark-200: rgba(59, 130, 246, 0.28);
+  --color-spark-300: #7fb2ff;
+  --color-spark-800: #a8c8ff;
+  --color-spark-900: #cfe0ff;
+
+  --color-emerald-50: rgba(16, 185, 129, 0.1);
+  --color-emerald-100: rgba(16, 185, 129, 0.16);
+  --color-emerald-200: rgba(16, 185, 129, 0.3);
+  --color-emerald-700: #5eead4;
+  --color-emerald-800: #6ee7b7;
+  --color-emerald-900: #a7f3d0;
+  --color-emerald-950: #d1fae5;
+
+  --color-amber-50: rgba(245, 158, 11, 0.1);
+  --color-amber-100: rgba(245, 158, 11, 0.16);
+  --color-amber-200: rgba(245, 158, 11, 0.3);
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
+  --color-amber-950: #fef3c7;
+
+  --color-red-50: rgba(239, 68, 68, 0.1);
+  --color-red-100: rgba(239, 68, 68, 0.16);
+  --color-red-200: rgba(239, 68, 68, 0.32);
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-red-900: #fee2e2;
+
+  --color-sky-50: rgba(14, 165, 233, 0.1);
+  --color-sky-100: rgba(14, 165, 233, 0.16);
+  --color-sky-800: #7dd3fc;
+  --color-sky-900: #bae6fd;
+
+  --color-blue-50: rgba(59, 130, 246, 0.1);
+  --color-blue-100: rgba(59, 130, 246, 0.16);
+  --color-blue-800: #93c5fd;
+  --color-blue-900: #bfdbfe;
+
+  --color-cyan-50: rgba(6, 182, 212, 0.1);
+  --color-cyan-100: rgba(6, 182, 212, 0.16);
+  --color-cyan-800: #67e8f9;
+  --color-cyan-900: #a5f3fc;
+
+  --color-violet-50: rgba(139, 92, 246, 0.1);
+  --color-violet-100: rgba(139, 92, 246, 0.18);
+  --color-violet-800: #c4b5fd;
+  --color-violet-900: #ddd6fe;
+
+  --color-violet-200: rgba(139, 92, 246, 0.3);
+  --color-violet-700: #c4b5fd;
+  --color-violet-950: #ede9fe;
+  --color-spark-700: #93c5fd;
+  --color-spark-950: #dbeafe;
+  --color-blue-200: rgba(59, 130, 246, 0.3);
+  --color-blue-700: #93c5fd;
+  --color-blue-950: #dbeafe;
+  --color-cyan-200: rgba(6, 182, 212, 0.3);
+  --color-cyan-700: #67e8f9;
+  --color-cyan-950: #cffafe;
+  --color-sky-200: rgba(14, 165, 233, 0.3);
+  --color-sky-700: #7dd3fc;
+  --color-red-950: #fee2e2;
+  --color-coral-200: rgba(249, 115, 98, 0.3);
+  --color-coral-700: #fdba9f;
+  --color-coral-800: #fdba9f;
+  --color-coral-50: rgba(249, 115, 98, 0.1);
+  --color-coral-100: rgba(249, 115, 98, 0.18);
+}
+
+/* bg-white surfaces become the dark surface; text-white stays white. */
+[data-console-theme='dark'] .bg-white,
+[data-console-theme='dark'] [class^='bg-white/'],
+[data-console-theme='dark'] [class*=' bg-white/'] {
+  background-color: var(--console-surface);
+}
+[data-console-theme='dark'] .hover\:bg-white:hover {
+  background-color: var(--console-surface-2);
+}
+
+[data-console-theme='dark'] .spark-card {
+  border-color: var(--console-border);
+  background: var(--console-surface);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+[data-console-theme='dark'] .spark-card:hover {
+  border-color: #2c3b5a;
+}
+
+[data-console-theme='dark'] main.min-h-screen,
+[data-console-theme='dark'] main {
+  background-image: none;
+}
+
+[data-console-theme='dark'] input,
+[data-console-theme='dark'] select,
+[data-console-theme='dark'] textarea {
+  color-scheme: dark;
+}
+
+/* Legacy page wrappers inside the console: let the shell own the background. */
+.console-content > main {
+  min-height: auto !important;
+  background: transparent !important;
+}
+
+.console-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.console-scroll::-webkit-scrollbar-thumb {
+  background: rgba(139, 154, 179, 0.25);
+  border-radius: 999px;
+}
+
+.console-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--console-border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--console-muted);
+  background: var(--console-surface-2);
+}
+
+.console-grid-glow {
+  background-image:
+    radial-gradient(ellipse 60% 40% at 0% 0%, rgba(59, 130, 246, 0.12), transparent 60%),
+    radial-gradient(ellipse 50% 35% at 100% 0%, rgba(34, 211, 238, 0.07), transparent 60%);
 }

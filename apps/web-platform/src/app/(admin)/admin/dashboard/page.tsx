@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Building2,
   CalendarRange,
@@ -19,6 +20,8 @@ import {
 } from '@sparktrack/ui';
 import { createClient } from '../../../../lib/supabase/client';
 import { AnimatedTelemetryBars } from '../../../../components/charts/capability-charts';
+import { PageHeader, StatusChip } from '../../../../components/console/primitives';
+import { AdminOverview } from './admin-overview';
 
 const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
 const API_URL = configuredApiUrl && !(process.env.NODE_ENV === 'production' && /localhost|127\.0\.0\.1/i.test(configuredApiUrl))
@@ -189,8 +192,36 @@ function apiError(body: { message?: string | string[] }, fallback: string, statu
   return new Error(message || `${fallback} (HTTP ${status}).`);
 }
 
+const ADMIN_TABS: AdminTab[] = ['overview', 'cohorts', 'enrolment', 'partners', 'graph', 'tickets', 'staging'];
+
+const TAB_META: Record<AdminTab, { title: string; description: string }> = {
+  overview: { title: 'Operations overview', description: 'Programmes, partners, support and platform health at a glance.' },
+  cohorts: { title: 'Programme cohorts', description: 'Launch cohorts and track seat capacity.' },
+  enrolment: { title: 'Enrolment & mentors', description: 'Enrol learners into cohorts and assign mentors.' },
+  partners: { title: 'Schools & partners', description: 'Register organisations and invite school administrators or mentors.' },
+  graph: { title: 'Skills catalogue', description: 'The capability graph that evidence is scored against.' },
+  tickets: { title: 'Support queue', description: 'Requests from parents, schools and partners.' },
+  staging: { title: 'System health', description: 'Services, third-party providers, partner API keys and data governance.' },
+};
+
 export default function AdminDashboardPage() {
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  return (
+    <Suspense fallback={null}>
+      <AdminDashboard />
+    </Suspense>
+  );
+}
+
+function AdminDashboard() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab') as AdminTab | null;
+  const activeTab: AdminTab = tabParam && ADMIN_TABS.includes(tabParam) ? tabParam : 'overview';
+  // Tabs live in the URL so the console sidebar, deep links and back button all work.
+  const setActiveTab = useCallback(
+    (tab: AdminTab) => router.push(`/admin/dashboard?tab=${tab}`, { scroll: false }),
+    [router],
+  );
   const [nodeFilter, setNodeFilter] = useState<string>('ALL');
 
   const [cohorts, setCohorts] = useState<Cohort[]>([]);
@@ -409,6 +440,11 @@ export default function AdminDashboardPage() {
       })
       .catch(() => null);
   }, [loadCohorts, loadTickets, loadAccounts, loadHealth, loadApiKeys, loadGovernance]);
+
+  useEffect(() => {
+    if (activeTab === 'tickets') void loadTickets();
+    if (activeTab === 'staging') void loadHealth();
+  }, [activeTab, loadTickets, loadHealth]);
 
   async function handleRunGovernanceScan() {
     if (!scanInput.trim()) return;
@@ -776,26 +812,37 @@ export default function AdminDashboardPage() {
     : [];
 
   return (
-    <main className="min-h-screen bg-[#f4f5f9] text-slate-900 lg:flex">
-      <aside className="flex w-full shrink-0 flex-col bg-[#35149a] text-white lg:fixed lg:inset-y-0 lg:w-60">
-        <a href="/admin/dashboard" className="flex h-[76px] items-center gap-3 border-b border-white/10 px-6 text-lg font-extrabold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-xl font-black text-[#35149a]">S</span>SparkTrack <span className="text-xs font-medium text-violet-200">ADMIN</span></a>
-        <p className="px-6 pb-2 pt-6 text-[10px] font-bold uppercase tracking-[.2em] text-violet-300">Workspace</p>
-        <nav className="grid grid-cols-2 gap-1 px-3 pb-4 sm:grid-cols-3 lg:flex lg:flex-col" aria-label="Admin navigation">
-          {([
-            ['overview', 'Overview', Sparkles], ['cohorts', `Cohorts · ${cohorts.length}`, CalendarRange], ['partners', 'Schools & partners', Building2], ['enrolment', 'Enrolment & mentors', UserPlus], ['graph', 'Skills catalogue', Network], ['tickets', `Support · ${tickets.length}`, MessageSquare], ['staging', 'System status', Sparkles],
-          ] as const).map(([tab, label, Icon]) => <button key={tab} type="button" onClick={() => { setActiveTab(tab); if (tab === 'tickets') void loadTickets(); if (tab === 'staging') void loadHealth(); }} className={`flex items-center gap-3 rounded-xl px-3.5 py-3 text-left text-xs font-semibold transition ${activeTab === tab ? 'bg-white text-[#35149a] shadow-md' : 'text-violet-100 hover:bg-white/10 hover:text-white'}`}><Icon className="h-4 w-4 shrink-0"/><span>{label}</span></button>)}
-        </nav>
-        <div className="mt-auto hidden border-t border-white/10 p-4 lg:block"><div className="rounded-2xl bg-white/10 p-3.5"><p className="text-xs font-bold">SparkTrack Operations</p><p className="mt-1 text-[11px] text-violet-200">Programmes, schools and learner support.</p></div></div>
-      </aside>
-      <div className="min-w-0 flex-1 px-4 py-5 sm:px-6 lg:ml-60 lg:px-9 lg:py-7">
-      <div className="mx-auto max-w-7xl space-y-7">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm"><div><p className="text-[11px] font-semibold uppercase tracking-[.14em] text-slate-400">SparkTrack / Administration</p><h1 className="mt-1 text-xl font-extrabold">{activeTab === 'overview' ? 'Good to see you, Admin' : activeTab === 'partners' ? 'Schools & partners' : activeTab === 'cohorts' ? 'Programme cohorts' : activeTab === 'enrolment' ? 'Enrolment & mentors' : activeTab === 'tickets' ? 'Support queue' : activeTab === 'graph' ? 'Skills catalogue' : 'System status'}</h1></div><div className="flex items-center gap-3"><Badge variant={operatorRole === 'SUPER_ADMIN' ? 'success' : 'warning'}>{operatorRole === 'SUPER_ADMIN' ? 'Admin active' : 'View only'}</Badge><a href="/internal/admin-access" className="inline-flex h-10 items-center rounded-xl bg-[#35149a] px-4 text-xs font-bold text-white">{operatorRole === 'SUPER_ADMIN' ? 'Staff sign in' : 'Admin sign in'}</a></div></header>
-        {activeTab === 'overview' && <section className="space-y-5" aria-label="Admin overview">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[
-            { label: 'Programme cohorts', value: cohorts.length, note: 'Across all programme types', tone: 'bg-[#5436e8]' }, { label: 'Partner organisations', value: organisations.length, note: 'Schools and delivery partners', tone: 'bg-[#32a9ef]' }, { label: 'Registered accounts', value: accounts.length, note: 'Staff, mentors and schools', tone: 'bg-[#12c98b]' }, { label: 'Open support tickets', value: tickets.filter((ticket) => ticket.status !== 'RESOLVED').length, note: 'Awaiting operations review', tone: 'bg-[#8bc83f]' },
-          ].map((metric) => <div key={metric.label} className={`${metric.tone} rounded-2xl p-5 text-white shadow-sm`}><p className="text-xs font-semibold text-white/80">{metric.label}</p><p className="mt-2 text-3xl font-extrabold">{metric.value}</p><p className="mt-1 text-[11px] text-white/75">{metric.note}</p></div>)}</div>
-          <div className="grid gap-5 xl:grid-cols-[1.35fr_.85fr]"><Card><CardHeader><CardTitle className="text-base">Programme activity</CardTitle><CardDescription>Cohort capacity across your programmes.</CardDescription></CardHeader><CardContent className="space-y-4">{cohorts.length === 0 ? <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-500">No cohorts yet. Create your first programme to get started.</p> : cohorts.slice(0, 5).map((cohort) => <div key={cohort.id} className="space-y-2"><div className="flex justify-between gap-3 text-xs"><span className="truncate font-bold">{cohort.title}</span><span>{cohort.currentEnrolmentCount}/{cohort.maxCapacity}</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#5436e8]" style={{ width: `${Math.min(100, Math.round((cohort.currentEnrolmentCount / Math.max(cohort.maxCapacity, 1)) * 100))}%` }}/></div></div>)}<button onClick={() => setActiveTab('cohorts')} className="text-xs font-bold text-[#5436e8]">Manage cohorts →</button></CardContent></Card><Card><CardHeader><CardTitle className="text-base">Quick actions</CardTitle><CardDescription>Common programme operations.</CardDescription></CardHeader><CardContent className="grid gap-2.5"><button onClick={() => setActiveTab('cohorts')} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left text-xs font-bold hover:bg-violet-50"><CalendarRange className="h-4 w-4 text-[#5436e8]"/>Create a cohort</button><button onClick={() => setActiveTab('partners')} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left text-xs font-bold hover:bg-violet-50"><Building2 className="h-4 w-4 text-[#5436e8]"/>Register a school</button><button onClick={() => setActiveTab('partners')} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left text-xs font-bold hover:bg-violet-50"><UserPlus className="h-4 w-4 text-[#5436e8]"/>Invite a school administrator</button></CardContent></Card></div>
-        </section>}
+    <main className="console-grid-glow">
+      <div className="px-4 py-6 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-[1480px] space-y-6">
+        <PageHeader
+          eyebrow="SparkTrack operations"
+          title={TAB_META[activeTab].title}
+          description={TAB_META[activeTab].description}
+          actions={
+            <>
+              <StatusChip tone={operatorRole === 'SUPER_ADMIN' ? 'ok' : 'warn'}>
+                {operatorRole === 'SUPER_ADMIN' ? 'Super admin' : 'View only'}
+              </StatusChip>
+              {operatorRole !== 'SUPER_ADMIN' && (
+                <a href="/internal/admin-access" className="inline-flex h-8 items-center rounded-md bg-blue-600 px-3 text-[12px] font-bold text-white hover:bg-blue-500">
+                  Staff sign in
+                </a>
+              )}
+            </>
+          }
+        />
+        {activeTab === 'overview' && (
+          <AdminOverview
+            cohorts={cohorts}
+            organisationsCount={organisations.length}
+            accountsCount={accounts.length}
+            tickets={tickets}
+            health={health}
+            activeApiKeys={apiKeys.filter((k) => !k.revokedAt).length}
+            onNavigate={(tab) => setActiveTab(tab)}
+          />
+        )}
         {/* Hero Header */}
         <div className="hidden">
           <div className="space-y-2">

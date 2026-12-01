@@ -5,6 +5,7 @@ import { Navbar } from '../components/navbar';
 import { Footer } from '../components/footer';
 import { SparkChatbot } from '../components/spark-chatbot';
 import { PwaRegistrar } from '../components/pwa-registrar';
+import { SiteChrome } from '../components/site-chrome';
 
 export const metadata: Metadata = {
   title: 'SparkTrack | Build Real Skills and Verified Portfolios',
@@ -20,9 +21,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="flex min-h-screen flex-col pb-16 md:pb-0">
         <Providers>
           <PwaRegistrar />
-          <Navbar />
-          <div className="flex-1">{children}</div>
-          <Footer />
+          <SiteChrome navbar={<Navbar />} footer={<Footer />}>
+            {children}
+          </SiteChrome>
           <SparkChatbot />
         </Providers>
       </body>
