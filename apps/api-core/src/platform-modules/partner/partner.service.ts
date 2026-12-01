@@ -431,9 +431,11 @@ export class PartnerService implements OnModuleInit, OnModuleDestroy {
         note?: string;
       }>;
       capturedAt?: string;
+      verifierKind?: 'HUMAN' | 'AI_AGENT' | 'AUTOMATED';
     },
   ) {
     const organisationId = this.assertOrganisationId(user);
+    const humanVerified = (payload.verifierKind ?? 'HUMAN') === 'HUMAN';
     return this.withIdempotency(user, idempotencyKey, payload, async () => {
       const learner = await partnerQueries.resolveExternalLearner(
         this.db,
@@ -465,7 +467,7 @@ export class PartnerService implements OnModuleInit, OnModuleDestroy {
         overallComment: payload.overallComment,
         observedSignals: payload.observedSignals,
         capturedOfflineAt: payload.capturedAt ?? new Date().toISOString(),
-      });
+      }, { humanVerified, verifierKind: payload.verifierKind ?? 'HUMAN' });
 
       const response = {
         externalLearnerId: learner.externalLearnerId,

@@ -103,7 +103,15 @@ export class EvidenceEngineService {
    * Mentor micro-rubric. Recorded as a NEW sealed MENTOR_OBSERVATION artifact (the ledger stays append-only
    * and earlier hashes are never invalidated) plus per-signal rows for behavioural aggregation.
    */
-  async syncRubric(user: AuthUser, r: MentorMicroRubric) {
+  async syncRubric(
+    user: AuthUser,
+    r: MentorMicroRubric,
+    opts: { humanVerified?: boolean; verifierKind?: string } = {},
+  ) {
+    // Rubrics not reviewed by a human (AI agent / automated formula) are sealed
+    // WITHOUT a mentor verifier: they get the unverified (1.0x, not 1.5x) skill
+    // weight and surface in the mentor verification queue.
+    const humanVerified = opts.humanVerified ?? true;
     await this.access.assertCanAccess(user, r.learnerId);
     await this.assertActiveConsent(r.learnerId);
     const skillCodes = r.artifactId ? await rubricQueries.artifactSkillCodes(this.db, r.artifactId, r.learnerId) : [];
@@ -136,8 +144,13 @@ export class EvidenceEngineService {
       description: rubricDlp.findings.length > 0 ? rubricDlp.sanitizedText : r.overallComment,
       storageR2Keys: [],
       externalUrls: [],
-      payload: { schema_version: '1.0', rubric_for_artifact: r.artifactId ?? null, skill_codes: skillCodes },
-      mentorVerifierId: user.id,
+      payload: {
+        schema_version: '1.0',
+        rubric_for_artifact: r.artifactId ?? null,
+        skill_codes: skillCodes,
+        verifier_kind: opts.verifierKind ?? 'HUMAN',
+      },
+      mentorVerifierId: humanVerified ? user.id : undefined,
       qualityScore: r.qualityScore,
       complexityWeight: 1.0,
       capturedOfflineAt: capturedAt,

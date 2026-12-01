@@ -22,6 +22,11 @@
 |------|--------|-------|--------|--------|
 | 5b | Swagger `/docs` disabled when `NODE_ENV=production` unless `ENABLE_API_DOCS=true`. `register-operator` gets a strict per-IP route limit (`@RouteConfig` → `@fastify/rate-limit`, **5/hour/IP**) plus a **global** Upstash bucket (20/hour) alongside the per-email one. Opt-in `TRUST_PROXY=<hops>` so per-IP limits see real client IPs on Render. | `apps/api-core/src/main.ts`, `src/common/runtime-flags.ts` (+spec), `src/platform-modules/auth/auth.module.ts`, `auth-platform.service.ts` | see `git log` | Done |
 | 5c | Free backup strategy: weekly encrypted `pg_dump` workflow (inactive until secrets are added) + runbook incl. D1 Time Travel / export. | `.github/workflows/db-backup.yml` (new), `docs/BACKUP_RUNBOOK.md` (new) | see `git log` | Done |
+| 6 | Partner rubric payload accepts `verifierKind: HUMAN | AI_AGENT | AUTOMATED` (default `HUMAN` → backwards compatible). Non-human rubrics are sealed **without** a mentor verifier: skill weight 1.0× instead of the 1.5× mentor-verified multiplier, and they appear in the existing mentor verification queue (`mentor_verifier_id IS NULL`). `verifier_kind` is stored in the sealed artifact payload for audit. Smallest safe change — no DB migration. | `apps/api-core/src/platform-modules/partner/partner.module.ts`, `partner.service.ts`, `src/intelligence-core/evidence-engine/evidence-engine.service.ts`, `partner-rubric-verifier.spec.ts` (new) | see `git log` | Done |
+
+## Human vs AI mentor (recommendation)
+
+For the pilot: **AI as copilot, human as verifier.** The training dashboard drafts rubrics with an AI model from name-free aggregates; a human trainer edits/approves; SparkTrack weights human-verified evidence higher and keeps AI-only/automated evidence visibly unverified. Track the agreement rate (dashboard `/admin/api/stats → aiRubric`) during the pilot before letting any AI output count without review. Guardian consent text for AI processing is in the dashboard repo's report.
 
 ## Keep-warm (free tier)
 

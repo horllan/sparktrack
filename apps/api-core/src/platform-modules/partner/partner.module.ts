@@ -65,7 +65,7 @@ const SubmitPartnerEvidenceSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
-const SubmitPartnerRubricSchema = z.object({
+export const SubmitPartnerRubricSchema = z.object({
   externalLearnerId: z.string().regex(/^[A-Za-z0-9._:@-]{1,128}$/),
   externalEvaluationId: z.string().min(1).max(128),
   artifactId: z.string().uuid().optional(),
@@ -86,6 +86,12 @@ const SubmitPartnerRubricSchema = z.object({
     .min(1)
     .max(8),
   capturedAt: z.string().datetime().optional(),
+  /**
+   * Who produced the rubric. HUMAN (default, incl. a trainer approving an AI
+   * draft) is sealed as mentor-verified. AI_AGENT / AUTOMATED are sealed as
+   * unverified: lower skill weight and they appear in the mentor verification queue.
+   */
+  verifierKind: z.enum(['HUMAN', 'AI_AGENT', 'AUTOMATED']).default('HUMAN'),
 });
 
 const RegisterWebhookSchema = z.object({
