@@ -83,3 +83,28 @@ The owner asked to run the pre-deploy checklist and push.
 5. Render: `render.yaml` sets `NODE_ENV=production` and declares the Upstash vars (check they have values in the dashboard). No branch is set, so Render deploys from the default branch `master`. The SparkTrack core changes go live only after `pilot-hardening` is merged into `master`.
 6. GitHub repo secrets for backups (`SUPABASE_BACKUP_DATABASE_URL`, `BACKUP_ENCRYPTION_PASSPHRASE`) and one practice restore.
 7. AI drafting: consent wording first, then the `AI_RUBRIC_API_KEY` secret (optional).
+
+### Deployment — 2026-12-01 08:49–08:55 UTC (owner approved the deploy)
+
+| Action | Result |
+|--------|--------|
+| `wrangler deploy` spark-track-dashboard (branch `pilot-hardening`) | ✅ version `6a6933d9-d4d7-4e30-82c9-86d8966abde8`, cron `*/10 * * * *` registered |
+| New `ADMIN_KEY` set as a secret on spark-track-dashboard (from `C:\Users\makan\sparktrack-backups\ADMIN_KEY.txt`, via stdin) | ✅ |
+| `wrangler deploy` spark-track (branch `pilot-hardening`) | ✅ version `8b8d3620-c698-4578-86f4-7ed097c114fd` |
+| Same `ADMIN_KEY` set on spark-track | ✅ (the first attempt before the deploy was refused by Cloudflare; succeeded after the deploy) |
+
+Live checks (status codes only, no PII fetched):
+
+| Check | Result |
+|-------|--------|
+| training `/admin/api/list` with no key / wrong key | ✅ 401 / 401 (was **200 publicly** before) |
+| training `POST /admin/api/mark-paid` with no key | ✅ 401 |
+| training `/`, `/admin/`, `/api/seats`, quiz page | ✅ 200 |
+| live `quiz-sync.js` posts answers | ✅ |
+| training `POST /api/quiz-submit` with a bogus code | ✅ 401 |
+| dashboard bogus login | ✅ 401 |
+| dashboard `/admin/api/stats` with no key | ✅ 401 |
+| dashboard preflight from an unknown origin | ✅ 403 |
+| dashboard `/admin/api/provision` with the new key and an empty body | ✅ 400 (key accepted, validation error as expected) |
+
+No rollback needed. Cloudflare Access is still **not** active on `/admin/*`; the admin pages now ask for the admin key. Remaining owner actions are unchanged from the list above, except item 1 (deploy), which is done.
