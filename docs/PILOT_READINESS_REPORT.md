@@ -20,9 +20,9 @@
 
 | Step | Change | Files | Commit | Status |
 |------|--------|-------|--------|--------|
-| 5b | Swagger `/docs` disabled when `NODE_ENV=production` unless `ENABLE_API_DOCS=true`. `register-operator` gets a strict per-IP route limit (`@RouteConfig` → `@fastify/rate-limit`, **5/hour/IP**) plus a **global** Upstash bucket (20/hour) alongside the per-email one. Opt-in `TRUST_PROXY=<hops>` so per-IP limits see real client IPs on Render. | `apps/api-core/src/main.ts`, `src/common/runtime-flags.ts` (+spec), `src/platform-modules/auth/auth.module.ts`, `auth-platform.service.ts` | see `git log` | Done |
-| 5c | Free backup strategy: weekly encrypted `pg_dump` workflow (inactive until secrets are added) + runbook incl. D1 Time Travel / export. | `.github/workflows/db-backup.yml` (new), `docs/BACKUP_RUNBOOK.md` (new) | see `git log` | Done |
-| 6 | Partner rubric payload accepts `verifierKind: HUMAN | AI_AGENT | AUTOMATED` (default `HUMAN` → backwards compatible). Non-human rubrics are sealed **without** a mentor verifier: skill weight 1.0× instead of the 1.5× mentor-verified multiplier, and they appear in the existing mentor verification queue (`mentor_verifier_id IS NULL`). `verifier_kind` is stored in the sealed artifact payload for audit. Smallest safe change — no DB migration. | `apps/api-core/src/platform-modules/partner/partner.module.ts`, `partner.service.ts`, `src/intelligence-core/evidence-engine/evidence-engine.service.ts`, `partner-rubric-verifier.spec.ts` (new) | see `git log` | Done |
+| 5b | Swagger `/docs` disabled when `NODE_ENV=production` unless `ENABLE_API_DOCS=true`. `register-operator` gets a strict per-IP route limit (`@RouteConfig` → `@fastify/rate-limit`, **5/hour/IP**) plus a **global** Upstash bucket (20/hour) alongside the per-email one. Opt-in `TRUST_PROXY=<hops>` so per-IP limits see real client IPs on Render. | `apps/api-core/src/main.ts`, `src/common/runtime-flags.ts` (+spec), `src/platform-modules/auth/auth.module.ts`, `auth-platform.service.ts` | `61e7a0c` | Done |
+| 5c | Free backup strategy: weekly encrypted `pg_dump` workflow (inactive until secrets are added) + runbook incl. D1 Time Travel / export. | `.github/workflows/db-backup.yml` (new), `docs/BACKUP_RUNBOOK.md` (new) | `61e7a0c` | Done |
+| 6 | Partner rubric payload accepts `verifierKind: HUMAN \| AI_AGENT \| AUTOMATED` (default `HUMAN` → backwards compatible). Non-human rubrics are sealed **without** a mentor verifier: skill weight 1.0× instead of the 1.5× mentor-verified multiplier, and they appear in the existing mentor verification queue (`mentor_verifier_id IS NULL`). `verifier_kind` is stored in the sealed artifact payload for audit. Smallest safe change — no DB migration. | `apps/api-core/src/platform-modules/partner/partner.module.ts`, `partner.service.ts`, `src/intelligence-core/evidence-engine/evidence-engine.service.ts`, `partner-rubric-verifier.spec.ts` (new) | `aaea8dd` | Done |
 
 ## Human vs AI mentor (recommendation)
 
@@ -34,7 +34,14 @@ The training dashboard Worker now has a Cron Trigger (`*/10 * * * *`) that calls
 
 ## Validation
 
-_Filled in as steps complete._
+Run locally on 2026-12-01.
+
+| Command | Result |
+|---------|--------|
+| `pnpm -w turbo run lint typecheck test build --filter=@sparktrack-app/api-core...` | ✅ 12/12 tasks successful (api-core: 45 tests passed, 1 skipped; lint clean; one pre-existing lint *warning* in `packages/db` `_omit`) |
+| `npx tsc --noEmit` (api-core) | ✅ |
+
+Not covered: the `db-backup.yml` workflow can only run on GitHub once the secrets exist; the per-route rate limit was verified by type-check and config, not by a live request burst.
 
 ## Needs the owner before deploy
 
