@@ -7,11 +7,11 @@ import {
   ACTIVE_MS,
   API_URL,
   CHANNEL,
-  EXPIRED_TEXT,
   NOTICE_KEY,
   RETURN_KEY,
   countdown,
   isApiRequest,
+  noticeFor,
   safeReturnPath,
   sessionPhase,
   spokenCountdown,
@@ -31,7 +31,7 @@ let fetchWrapped = false;
  *   - background calls while nobody has used the page for a minute say `x-session-passive: 1`, so
  *     polling does not keep an unattended session alive;
  *   - the seconds-left headers update the countdown;
- *   - a 401 SESSION_EXPIRED / SESSION_ENDED ends the session in the page.
+ *   - a 401 SESSION_EXPIRED / SESSION_ENDED / SESSION_REPLACED ends the session in the page.
  */
 function wrapFetch() {
   if (fetchWrapped || typeof window === 'undefined') return;
@@ -51,7 +51,7 @@ function wrapFetch() {
       window.dispatchEvent(new CustomEvent<SessionTimes>(TIMES_EVENT, { detail: times }));
     } else if (res.status === 401 && !url.includes('/v1/auth/session/logout')) {
       const body = (await res.clone().json().catch(() => ({}))) as { code?: string };
-      if (body.code === 'SESSION_EXPIRED' || body.code === 'SESSION_ENDED') {
+      if (body.code === 'SESSION_EXPIRED' || body.code === 'SESSION_ENDED' || body.code === 'SESSION_REPLACED') {
         window.dispatchEvent(new CustomEvent(EXPIRED_EVENT, { detail: body.code }));
       }
     }
@@ -118,6 +118,8 @@ export function SessionGuard() {
   const [signedIn, setSignedIn] = useState(false);
   const [phase, setPhase] = useState<SessionPhase>({ phase: 'ok' });
   const [announce, setAnnounce] = useState('');
+  // "Keep working" hides the end-of-sign-in warning until the last minute (time to save first).
+  const [finalHiddenAbove, setFinalHiddenAbove] = useState<number | null>(null);
   const times = useRef<SessionTimes | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const keepaliveBusy = useRef(false);
@@ -138,12 +140,13 @@ export function SessionGuard() {
   }, [router]);
 
   /** The session ended (here, on the server, or in another tab): clear this browser and re-login. */
-  const expire = useCallback(async (fromOtherTab = false) => {
+  const expire = useCallback(async (fromOtherTab = false, code?: string) => {
     if (ending.current) return;
     ending.current = true;
-    if (!fromOtherTab) post(channel.current, { type: 'expired' });
+    if (!fromOtherTab) post(channel.current, { type: 'expired', code });
     await createClient().auth.signOut({ scope: 'local' }).catch(() => null);
-    goToSignIn(EXPIRED_TEXT);
+    setFinalHiddenAbove(null);
+    goToSignIn(noticeFor(code));
     ending.current = false;
   }, [goToSignIn]);
 
@@ -156,6 +159,7 @@ export function SessionGuard() {
       } catch { /* storage blocked */ }
     }
     await endSession();
+    setFinalHiddenAbove(null);
     times.current = null;
     setPhase({ phase: 'ok' });
     setSignedIn(false);
@@ -189,15 +193,15 @@ export function SessionGuard() {
       times.current = t;
       post(channel.current, { type: 'times', times: t });
     };
-    const onExpired = () => { void expire(); };
+    const onExpired = (e: Event) => { void expire(false, (e as CustomEvent<string>).detail); };
     window.addEventListener(TIMES_EVENT, onTimes);
     window.addEventListener(EXPIRED_EVENT, onExpired);
 
     if (typeof BroadcastChannel !== 'undefined') {
       channel.current = new BroadcastChannel(CHANNEL);
-      channel.current.onmessage = (m: MessageEvent<{ type: string; times?: SessionTimes }>) => {
+      channel.current.onmessage = (m: MessageEvent<{ type: string; times?: SessionTimes; code?: string }>) => {
         if (m.data?.type === 'times' && m.data.times) times.current = m.data.times;
-        else if (m.data?.type === 'expired') void expire(true);
+        else if (m.data?.type === 'expired') void expire(true, m.data.code);
         else if (m.data?.type === 'signed-out') { times.current = null; setSignedIn(false); setPhase({ phase: 'ok' }); }
       };
     }
@@ -237,7 +241,7 @@ export function SessionGuard() {
       if (!t) return;
       const p = sessionPhase(t, Date.now(), lastActivity);
       if (p.phase === 'expired') { void expire(); return; }
-      if (p.phase === 'ok' && p.autoKeepalive) void keepalive();
+      if ((p.phase === 'ok' || p.phase === 'final') && p.autoKeepalive) void keepalive();
       setPhase((prev) => (prev.phase === p.phase && !('msLeft' in p) ? prev : p));
       if ('msLeft' in p) {
         const spoken = spokenCountdown(p.msLeft);
@@ -247,7 +251,10 @@ export function SessionGuard() {
     return () => window.clearInterval(id);
   }, [signedIn, expire, keepalive]);
 
-  const open = signedIn && (phase.phase === 'warn' || phase.phase === 'final');
+  const hidden = phase.phase === 'final' && finalHiddenAbove !== null && phase.msLeft > finalHiddenAbove;
+  const open = signedIn && !hidden && (phase.phase === 'warn' || phase.phase === 'final');
+  const canKeepWorking = phase.phase === 'final' && phase.msLeft > 60_000;
+  const keepWorking = useCallback(() => { lastActivity = Date.now(); setFinalHiddenAbove(60_000); }, []);
 
   // Focus the main action when the dialog opens; keep Tab inside it; Escape = stay signed in.
   useEffect(() => {
@@ -256,6 +263,7 @@ export function SessionGuard() {
     stayRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && phase.phase === 'warn') { e.preventDefault(); lastActivity = Date.now(); void keepalive(); }
+      if (e.key === 'Escape' && canKeepWorking) { e.preventDefault(); keepWorking(); }
       if (e.key !== 'Tab' || !dialogRef.current) return;
       const items = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button'));
       if (!items.length) return;
@@ -266,7 +274,7 @@ export function SessionGuard() {
     };
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); previous?.focus?.(); };
-  }, [open, phase.phase, keepalive]);
+  }, [open, phase.phase, keepalive, canKeepWorking, keepWorking]);
 
   if (!open) return null;
   const final = phase.phase === 'final';
@@ -293,14 +301,26 @@ export function SessionGuard() {
         <p className="mt-3 text-3xl font-extrabold tabular-nums text-slate-900" aria-hidden="true">{countdown(msLeft)}</p>
         <p className="sr-only" aria-live="polite">{announce}</p>
         <div className="mt-5 flex flex-wrap gap-3">
-          {final ? (
+          {final && canKeepWorking ? (
             <button
               ref={stayRef}
               type="button"
-              onClick={() => { void signOutNow(true); }}
+              onClick={keepWorking}
               className="rounded-xl bg-spark-600 px-4 py-2 text-sm font-semibold text-white hover:bg-spark-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-spark-500 focus-visible:ring-offset-2"
             >
-              Sign in again
+              Keep working (I&apos;ll save now)
+            </button>
+          ) : null}
+          {final ? (
+            <button
+              ref={canKeepWorking ? undefined : stayRef}
+              type="button"
+              onClick={() => { void signOutNow(true); }}
+              className={canKeepWorking
+                ? 'rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-spark-500 focus-visible:ring-offset-2'
+                : 'rounded-xl bg-spark-600 px-4 py-2 text-sm font-semibold text-white hover:bg-spark-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-spark-500 focus-visible:ring-offset-2'}
+            >
+              Sign in again now
             </button>
           ) : (
             <button

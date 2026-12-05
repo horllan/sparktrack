@@ -4,6 +4,18 @@
 - **Status:** **not merged and not deployed.**
 - **Before deploying:** migration `0016_app_sessions.sql` goes in first.
 
+## Round 2 (owner's decisions, 5 Dec)
+
+- **Deploy branch checked.** `render.yaml` sets no branch, so Render builds the default branch, **`master`** (also what `design-console`'s CLAUDE.md says). `vercel.json` sets none either: Vercel builds production from `master` and only previews for other branches. The GitHub deploy workflows are manual (`workflow_dispatch`). So `ws/session` on `master` is the right base and was **not rebased**. `pilot-hardening` and `design-console` are unmerged and were left alone. Pushing `ws/session` deploys nothing (at most a Vercel preview).
+- **Limits by how much an account can do:**
+  - privileged (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `ORG_PARTNER`): **15 min** without use, **4 h** at most;
+  - mentors: **20 min / 8 h**;
+  - learners and parents: **60 min / 24 h**.
+  Active people are kept signed in quietly (keepalive), so the short idle limits only end sessions that were left alone.
+- **One sign-in at a time.** The first time the API sees a new Supabase sign-in, it ends the account's older sign-ins. The old device's next request gets 401 `SESSION_REPLACED`, and its sign-in page says "You were signed out because your account signed in on another device." If an old sign-in calls for the first time after a newer one is already live, the old one is the one ended. Tabs of one browser share one sign-in, so they are not affected. `SESSION_ONE_DEVICE=off` turns this off.
+- **Warning before the absolute end, 5 minutes ahead,** with **Keep working (I'll save now)** (hides the dialog until the last minute) and **Sign in again now**. Escape = keep working.
+- No new migration: 0016 already has `revoked_reason` and `created_at`.
+
 ## What was there before
 
 - The web app (Next.js on Vercel) signs in with **Supabase Auth**. It calls the NestJS API (Render) with the Supabase access token as `Authorization: Bearer`.
@@ -68,15 +80,18 @@ SparkTrack core has no timed exams. Timed exams run in PrepTest, which exempts i
 
 | Who | Idle | Absolute | Env vars (Render) |
 |---|---|---|---|
-| Staff: school admins, partners, mentors, super admins | 30 min | 12 h | `SESSION_STAFF_IDLE_MINUTES`, `SESSION_STAFF_MAX_HOURS` |
+| Privileged: super admins, school admins, partners | 15 min | 4 h | `SESSION_PRIVILEGED_IDLE_MINUTES`, `SESSION_PRIVILEGED_MAX_HOURS` |
+| Staff: mentors | 20 min | 8 h | `SESSION_STAFF_IDLE_MINUTES`, `SESSION_STAFF_MAX_HOURS` |
 | Learners and parents | 60 min | 24 h | `SESSION_MEMBER_IDLE_MINUTES`, `SESSION_MEMBER_MAX_HOURS` |
+| One sign-in at a time | | | `SESSION_ONE_DEVICE=off` to allow several |
 | Emergency switch | | | `SESSION_ENFORCEMENT=off` |
 
 Values that aren't valid fall back to the defaults. The idle limit is never longer than the absolute one, and never shorter than 1 min.
 
 ## Tests
 
-- **API:** `src/common/auth/sessions.spec.ts` (18 tests):
+- **Round 2:** 21 API tests (new: the three tiers and their env vars, one sign-in at a time with `SESSION_REPLACED`, an older sign-in seen late is the one ended, `SESSION_ONE_DEVICE=off` and other accounts unaffected) and 10 web tests (new: the 5-minute final warning with quiet keepalive, the sign-out messages). Results: api-core **11 files, 60 passed, 1 skipped**; web session tests **10 passed**; typecheck and lint clean for both (0 errors; the same 4 `any` warnings); `next build` OK.
+- **API (round 1):** `src/common/auth/sessions.spec.ts` (18 tests):
   - limits and env parsing;
   - idle expiry and the 401 code;
   - keepalive extends the idle limit but not the absolute one;
@@ -97,9 +112,10 @@ Values that aren't valid fall back to the defaults. The idle limit is never long
 2. Apply the migration: `pnpm --filter @sparktrack/db migrate` with the production `DIRECT_DATABASE_URL`. It is 0016; production is at 0015.
 3. Optionally set the env vars above on Render. The defaults apply when they are unset.
 4. On Render, check that `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or `_ANON_KEY`) are set on api-core. They are needed for the server-side Supabase sign-out on expiry; without them that step is skipped and the browser still signs out.
-5. Deploy api-core (Render), then web-platform (Vercel). Signed-in users keep working: their first request opens a session row whose absolute limit counts from their original sign-in. Anyone signed in more than 24 h ago (12 h for staff) is asked to sign in again.
+5. Deploy api-core (Render), then web-platform (Vercel). Signed-in users keep working: their first request opens a session row whose absolute limit counts from their original sign-in. Anyone signed in more than 24 h ago (8 h for mentors, 4 h for admins and partners) is asked to sign in again.
 
 ## Open questions
 
-- **Production branch.** This branch is cut from `master`, but `design-console` and `pilot-hardening` also exist. If either is what Vercel or Render actually build, `ws/session` should be rebased onto it. The change touches only the guard, `main.ts` CORS, `providers.tsx`, the navbar sign-out and the sign-in page.
+- **Production branch:** answered in round 2 (`master`). If the Render or Vercel dashboard has been set to another branch by hand, tell me and I will rebase.
+- **Shared logins.** If anyone shares one account between two devices (a school admin on a laptop and a phone), one sign-in at a time will sign the other out. That is intended; `SESSION_ONE_DEVICE=off` undoes it.
 - **Supabase Pro.** The same limits could also be set in Supabase itself (Auth → Sessions: time-box and inactivity timeout). They would be a second layer, not a replacement.

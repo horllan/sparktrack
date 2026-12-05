@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countdown, isApiRequest, safeReturnPath, sessionPhase, spokenCountdown, timesFromHeaders } from '../session-timeout';
+import { countdown, isApiRequest, noticeFor, safeReturnPath, sessionPhase, spokenCountdown, timesFromHeaders } from '../session-timeout';
 
 const now = 1_800_000_000_000;
 const MIN = 60_000;
@@ -14,6 +14,18 @@ describe('session timeout (web)', () => {
   });
   it('near the absolute limit only offers to sign in again', () => {
     expect(sessionPhase({ idleEndsAt: now + MIN, endsAt: now + MIN }, now, now)).toEqual({ phase: 'final', msLeft: MIN });
+  });
+  it('warns five minutes before the absolute end, and keeps an active person signed in until then', () => {
+    expect(sessionPhase({ idleEndsAt: now + 5 * MIN, endsAt: now + 5 * MIN }, now, now - 10 * MIN)).toEqual({ phase: 'final', msLeft: 5 * MIN });
+    expect(sessionPhase({ idleEndsAt: now + 5 * MIN + 1000, endsAt: now + 5 * MIN + 1000 }, now, now - 10 * MIN).phase).toBe('ok');
+    expect(sessionPhase({ idleEndsAt: now + 3 * MIN, endsAt: now + 4 * MIN }, now, now - 5000)).toEqual({ phase: 'final', msLeft: 4 * MIN, autoKeepalive: true });
+    // idle and away, idle limit first: the ordinary idle warning
+    expect(sessionPhase({ idleEndsAt: now + MIN, endsAt: now + 4 * MIN }, now, now - 10 * MIN)).toEqual({ phase: 'warn', msLeft: MIN });
+  });
+  it('explains why the person was signed out', () => {
+    expect(noticeFor('SESSION_REPLACED')).toBe('You were signed out because your account signed in on another device.');
+    expect(noticeFor('SESSION_EXPIRED')).toBe('Your session expired, please sign in again.');
+    expect(noticeFor('SESSION_ENDED')).toMatch(/signed out/);
   });
   it('expires and says why', () => {
     expect(sessionPhase({ idleEndsAt: now, endsAt: now + MIN }, now, now)).toEqual({ phase: 'expired', reason: 'idle' });

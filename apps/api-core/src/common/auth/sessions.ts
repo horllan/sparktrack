@@ -15,24 +15,33 @@ export interface SessionPolicy {
   maxSeconds: number;
 }
 export interface SessionLimits {
-  /** Staff: school admins, partners, mentors and platform admins. */
+  /** Privileged: platform admins, school admins and partners (users, payments, programme settings). */
+  privileged: SessionPolicy;
+  /** Staff: mentors. */
   staff: SessionPolicy;
   /** Learners and parents. */
   member: SessionPolicy;
   enforce: boolean;
+  /** One sign-in at a time per account: a new sign-in ends the others. */
+  oneDevice: boolean;
   touchEverySeconds: number;
 }
 
+// OWASP session guidance: shorter limits the more an account can do. Active users are kept signed in
+// by the page (keepalive), so a short idle limit only ends sessions that were left alone.
 export const DEFAULT_SESSION_LIMITS: SessionLimits = {
-  staff: { idleSeconds: 30 * 60, maxSeconds: 12 * 3600 },
+  privileged: { idleSeconds: 15 * 60, maxSeconds: 4 * 3600 },
+  staff: { idleSeconds: 20 * 60, maxSeconds: 8 * 3600 },
   member: { idleSeconds: 60 * 60, maxSeconds: 24 * 3600 },
   enforce: true,
+  oneDevice: true,
   touchEverySeconds: 30,
 };
 
-const STAFF_ROLES = new Set(['SCHOOL_ADMIN', 'ORG_PARTNER', 'SUPER_ADMIN', 'MENTOR']);
+const PRIVILEGED_ROLES = new Set(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ORG_PARTNER']);
+const STAFF_ROLES = new Set(['MENTOR']);
 export const policyFor = (limits: SessionLimits, role: string): SessionPolicy =>
-  STAFF_ROLES.has(role) ? limits.staff : limits.member;
+  PRIVILEGED_ROLES.has(role) ? limits.privileged : STAFF_ROLES.has(role) ? limits.staff : limits.member;
 
 function positive(raw: unknown, unit: number): number | null {
   const n = Number(raw);
@@ -46,15 +55,18 @@ function policyFromEnv(get: (k: string) => unknown, prefix: string, fallback: Se
 }
 
 /**
+ * SESSION_PRIVILEGED_IDLE_MINUTES / SESSION_PRIVILEGED_MAX_HOURS,
  * SESSION_STAFF_IDLE_MINUTES / SESSION_STAFF_MAX_HOURS, SESSION_MEMBER_IDLE_MINUTES /
  * SESSION_MEMBER_MAX_HOURS. SESSION_ENFORCEMENT=off is an emergency switch (fix forward instead of
  * rolling back): sessions are still recorded but never refused.
  */
 export function sessionLimitsFromEnv(get: (k: string) => unknown): SessionLimits {
   return {
+    privileged: policyFromEnv(get, 'SESSION_PRIVILEGED', DEFAULT_SESSION_LIMITS.privileged),
     staff: policyFromEnv(get, 'SESSION_STAFF', DEFAULT_SESSION_LIMITS.staff),
     member: policyFromEnv(get, 'SESSION_MEMBER', DEFAULT_SESSION_LIMITS.member),
     enforce: String(get('SESSION_ENFORCEMENT') ?? '').trim().toLowerCase() !== 'off',
+    oneDevice: String(get('SESSION_ONE_DEVICE') ?? '').trim().toLowerCase() !== 'off',
     touchEverySeconds: DEFAULT_SESSION_LIMITS.touchEverySeconds,
   };
 }
@@ -67,9 +79,11 @@ export interface SessionRow {
   idle_seconds: number;
   expires_at: Date;
   revoked_at: Date | null;
+  revoked_reason?: string | null;
+  created_at?: Date;
 }
 
-export type SessionEndReason = 'idle' | 'absolute' | 'revoked' | 'missing' | 'mismatch';
+export type SessionEndReason = 'idle' | 'absolute' | 'revoked' | 'replaced' | 'missing' | 'mismatch';
 export type SessionState =
   | { ok: true; idleEndsAt: number; expiresAt: number; needsTouch: boolean }
   | { ok: false; reason: SessionEndReason };
@@ -77,7 +91,7 @@ export type SessionState =
 /** Pure: is this session row live at `nowMs`? */
 export function sessionState(row: SessionRow | null | undefined, nowMs: number, touchEverySeconds = 30): SessionState {
   if (!row) return { ok: false, reason: 'missing' };
-  if (row.revoked_at) return { ok: false, reason: 'revoked' };
+  if (row.revoked_at) return { ok: false, reason: row.revoked_reason === 'replaced' ? 'replaced' : 'revoked' };
   const expiresAt = new Date(row.expires_at).getTime();
   const lastSeen = new Date(row.last_seen_at).getTime();
   if (nowMs >= expiresAt) return { ok: false, reason: 'absolute' };
@@ -90,12 +104,15 @@ export function sessionState(row: SessionRow | null | undefined, nowMs: number, 
 export class SessionExpiredException extends HttpException {
   constructor(readonly reason: SessionEndReason) {
     const ended = reason === 'revoked';
+    const replaced = reason === 'replaced';
     super(
       {
         statusCode: 401,
-        code: ended ? 'SESSION_ENDED' : 'SESSION_EXPIRED',
+        code: replaced ? 'SESSION_REPLACED' : ended ? 'SESSION_ENDED' : 'SESSION_EXPIRED',
         reason,
-        message: ended ? 'You signed out. Please sign in again.' : 'Your session expired, please sign in again.',
+        message: replaced
+          ? 'You were signed out because your account signed in on another device.'
+          : ended ? 'You signed out. Please sign in again.' : 'Your session expired, please sign in again.',
       },
       HttpStatus.UNAUTHORIZED,
     );
@@ -109,11 +126,13 @@ export interface SessionStore {
   touch(sessionId: string, at: Date): Promise<void>;
   revoke(sessionId: string, reason: string, at: Date): Promise<void>;
   revokeAllFor(userId: string, reason: string, at: Date): Promise<void>;
+  /** Ends the user's other live sessions that started at or before `startedBy`; returns how many newer ones are live. */
+  replaceOthers(userId: string, keepId: string, startedBy: Date, at: Date): Promise<{ newer: number }>;
   prune(endedBefore: Date): Promise<number>;
 }
 
 export function pgSessionStore(db: Kysely<any>): SessionStore {
-  const cols = sql`session_id, user_id, role, last_seen_at, idle_seconds, expires_at, revoked_at`;
+  const cols = sql`session_id, user_id, role, created_at, last_seen_at, idle_seconds, expires_at, revoked_at, revoked_reason`;
   return {
     async get(id) {
       const r = await sql<SessionRow>`SELECT ${cols} FROM core.app_sessions WHERE session_id = ${id}::uuid`.execute(db);
@@ -134,6 +153,15 @@ export function pgSessionStore(db: Kysely<any>): SessionStore {
     },
     async revokeAllFor(userId, reason, at) {
       await sql`UPDATE core.app_sessions SET revoked_at = ${at}, revoked_reason = ${reason} WHERE user_id = ${userId}::uuid AND revoked_at IS NULL`.execute(db);
+    },
+    async replaceOthers(userId, keepId, startedBy, at) {
+      const newer = await sql<{ n: number }>`
+        SELECT COUNT(*)::int AS n FROM core.app_sessions
+        WHERE user_id = ${userId}::uuid AND session_id <> ${keepId}::uuid AND revoked_at IS NULL AND expires_at > ${at} AND created_at > ${startedBy}`.execute(db);
+      await sql`
+        UPDATE core.app_sessions SET revoked_at = ${at}, revoked_reason = 'replaced'
+        WHERE user_id = ${userId}::uuid AND session_id <> ${keepId}::uuid AND revoked_at IS NULL AND created_at <= ${startedBy}`.execute(db);
+      return { newer: Number(newer.rows[0]?.n ?? 0) };
     },
     async prune(before) {
       const r = await sql`DELETE FROM core.app_sessions WHERE expires_at < ${before}`.execute(db);
@@ -199,6 +227,16 @@ export async function checkSession(
       expires_at: new Date(start + policy.maxSeconds * 1000),
       revoked_at: null,
     });
+    // One sign-in at a time: this new sign-in ends the account's older ones. If a newer sign-in is
+    // already live (an old device calling for the first time), this one is the stale one instead.
+    if (limits.oneDevice && row.session_id === claims.sessionId && !row.revoked_at) {
+      const at = new Date(now);
+      const { newer } = await store.replaceOthers(claims.userId, claims.sessionId, new Date(row.created_at ?? start), at);
+      if (newer > 0) {
+        await store.revoke(claims.sessionId, 'replaced', at);
+        throw new SessionExpiredException('replaced');
+      }
+    }
   }
   if (row.user_id !== claims.userId) throw new SessionExpiredException('mismatch');
   const state = sessionState(row, now, limits.touchEverySeconds);
