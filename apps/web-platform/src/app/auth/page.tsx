@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { takeReturnPath, takeSessionNotice } from '../../components/session-guard';
 import {
   ArrowRight,
   Building2,
@@ -104,6 +105,12 @@ function AuthHubContent() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // "Your session expired, please sign in again." (set when a session ran out)
+  const [sessionNotice, setSessionNotice] = useState('');
+  useEffect(() => {
+    const n = takeSessionNotice();
+    if (n) { setSessionNotice(n); setMode('signin'); }
+  }, []);
 
   useEffect(() => {
     const modeParam = searchParams.get('mode');
@@ -219,6 +226,13 @@ function AuthHubContent() {
         } else {
           router.push(activeRoleMeta.destination);
         }
+        return;
+      }
+
+      // Signing in again after a session ran out: back to the page they were on.
+      const returnTo = takeReturnPath();
+      if (returnTo) {
+        router.push(returnTo);
         return;
       }
 
@@ -391,6 +405,11 @@ function AuthHubContent() {
               {error && (
                 <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                   {error}
+                </p>
+              )}
+              {sessionNotice && !notice && (
+                <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                  {sessionNotice}
                 </p>
               )}
               {notice && (

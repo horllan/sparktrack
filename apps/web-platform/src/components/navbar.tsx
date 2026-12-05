@@ -26,6 +26,7 @@ import {
   Badge,
 } from '@sparktrack/ui';
 import { createClient } from '../lib/supabase/client';
+import { endSession } from './session-guard';
 
 const ROLE_LINKS = {
   student: [
@@ -154,7 +155,8 @@ export function Navbar() {
   }
 
   async function handleSignOut() {
-    await createClient().auth.signOut();
+    // Ends this sign-in on the API too (and in other tabs), not just in this browser.
+    await endSession();
     setUserEmail(null);
     setMobileMenuOpen(false);
     router.push('/auth?mode=signin');

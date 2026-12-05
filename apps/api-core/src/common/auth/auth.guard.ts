@@ -3,6 +3,7 @@ import {
   HttpException,
   HttpStatus,
   Inject,
+  Logger,
   Injectable,
   Optional,
   SetMetadata,
@@ -19,6 +20,21 @@ import type { Kysely } from 'kysely';
 import type { SparkTrackDatabase } from '@sparktrack/db';
 import { KYSELY } from '../database/database.module';
 import { UpstashRedisService } from '../cache/upstash-redis.service';
+import {
+  ALLOW_ENDED_SESSION,
+  KEEP_ENDED_DAYS,
+  PASSIVE_HEADER,
+  SESSION_KEEPALIVE,
+  SessionExpiredException,
+  authTimeFromClaims,
+  checkSession,
+  pgSessionStore,
+  sessionHeaderValues,
+  sessionLimitsFromEnv,
+  type SessionClaims,
+  type SessionLimits,
+  type SessionStore,
+} from './sessions';
 
 export type Role = 'LEARNER' | 'PARENT' | 'MENTOR' | 'SCHOOL_ADMIN' | 'ORG_PARTNER' | 'SUPER_ADMIN';
 export interface AuthUser {
@@ -47,6 +63,10 @@ export const CurrentUser = createParamDecorator((_d, ctx: ExecutionContext): Aut
 export class AuthGuard implements CanActivate {
   private jwks: JWTVerifyGetKey | null = null;
   private cache = new Map<string, { user: AuthUser; exp: number }>();
+  private sessions: { store: SessionStore; limits: SessionLimits } | null = null;
+  private lastPrune = 0;
+  private recentlyRevoked = new Set<string>();
+  private readonly log = new Logger('AuthGuard');
 
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
@@ -112,7 +132,9 @@ export class AuthGuard implements CanActivate {
     }
 
     if (!header?.startsWith('Bearer ')) throw new UnauthorizedException();
-    const sub = await this.verify(header.slice(7));
+    const accessToken = header.slice(7);
+    const claims = await this.verify(accessToken);
+    const sub = claims.sub as string;
 
     const hit = this.cache.get(sub);
     let user = hit && hit.exp > Date.now() ? hit.user : null;
@@ -129,23 +151,98 @@ export class AuthGuard implements CanActivate {
       }
     }
     req.user = user;
+    await this.enforceSession(ctx, req, accessToken, {
+      sessionId: typeof claims.session_id === 'string' ? claims.session_id : null,
+      userId: user.id,
+      role: user.role,
+      authTime: authTimeFromClaims(claims),
+    });
 
     const roles = this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (roles?.length && !roles.includes(user.role) && user.role !== 'SUPER_ADMIN') throw new ForbiddenException();
     return true;
   }
 
-  private async verify(token: string): Promise<string> {
+  /** Injected in tests; otherwise built from the database and SESSION_* config on first use. */
+  useSessionStore(store: SessionStore, limits: SessionLimits) {
+    this.sessions = { store, limits };
+  }
+
+  private sessionContext() {
+    this.sessions ??= { store: pgSessionStore(this.db), limits: sessionLimitsFromEnv((k) => this.config.get(k)) };
+    return this.sessions;
+  }
+
+  /**
+   * Idle and absolute session limits (see sessions.ts). Sets x-session-idle-in / x-session-expires-in
+   * so the web app can warn before the idle limit. Requests marked `x-session-passive: 1` (background
+   * polling while nobody uses the page) do not count as activity.
+   */
+  private async enforceSession(ctx: ExecutionContext, req: any, accessToken: string, claims: SessionClaims) {
+    req.sessionClaims = claims;
+    if (this.reflector.getAllAndOverride<boolean>(ALLOW_ENDED_SESSION, [ctx.getHandler(), ctx.getClass()])) return;
+    const { store, limits } = this.sessionContext();
+    const keepalive = !!this.reflector.getAllAndOverride<boolean>(SESSION_KEEPALIVE, [ctx.getHandler(), ctx.getClass()]);
+    const passive = !keepalive && req.headers?.[PASSIVE_HEADER] === '1';
+    try {
+      const info = await checkSession(store, limits, claims, { passive, force: keepalive });
+      req.session = info;
+      const res = ctx.switchToHttp().getResponse();
+      for (const [k, v] of Object.entries(sessionHeaderValues(info))) {
+        if (typeof res?.header === 'function') res.header(k, v);
+        else if (typeof res?.setHeader === 'function') res.setHeader(k, v);
+      }
+    } catch (err) {
+      if (!(err instanceof SessionExpiredException)) throw err;
+      if (!limits.enforce) {
+        this.log.warn(`session ${err.reason} not enforced (SESSION_ENFORCEMENT=off)`);
+        return;
+      }
+      if ((err.reason === 'idle' || err.reason === 'absolute') && claims.sessionId) this.endSupabaseSession(claims.sessionId, accessToken);
+      throw err;
+    } finally {
+      this.maybePrune(store);
+    }
+  }
+
+  /** Best effort: also end the Supabase sign-in, so its refresh token cannot be used again. */
+  private endSupabaseSession(sessionId: string, accessToken: string) {
+    if (this.recentlyRevoked.has(sessionId)) return;
+    if (this.recentlyRevoked.size > 1000) this.recentlyRevoked.clear();
+    this.recentlyRevoked.add(sessionId);
+    const url = this.config.get<string>('NEXT_PUBLIC_SUPABASE_URL')?.trim().replace(/\/+$/, '');
+    const apikey = (this.config.get<string>('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ?? this.config.get<string>('NEXT_PUBLIC_SUPABASE_ANON_KEY'))?.trim();
+    if (!url || !apikey || !/^https:\/\//.test(url)) return;
+    fetch(`${url}/auth/v1/logout?scope=local`, {
+      method: 'POST',
+      headers: { apikey, authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(5_000),
+    }).catch(() => undefined);
+  }
+
+  /** Deletes session rows that ended long ago, at most once an hour per process. */
+  private maybePrune(store: SessionStore) {
+    const now = Date.now();
+    if (now - this.lastPrune < 3600_000) return;
+    this.lastPrune = now;
+    store.prune(new Date(now - KEEP_ENDED_DAYS * 86400_000)).catch(() => undefined);
+  }
+
+  private async verify(token: string): Promise<Record<string, unknown> & { sub: string }> {
     try {
       const jwksUrl = this.config.get<string>('SUPABASE_JWKS_URL');
       const issuer = this.config.get<string>('SUPABASE_JWT_ISSUER');
       const opts = { audience: 'authenticated', ...(issuer ? { issuer } : {}) };
       if (jwksUrl) {
         this.jwks ??= createRemoteJWKSet(new URL(jwksUrl));
-        return (await jwtVerify(token, this.jwks, opts)).payload.sub!;
+        const { payload } = await jwtVerify(token, this.jwks, opts);
+        if (!payload.sub) throw new Error('no sub');
+        return payload as Record<string, unknown> & { sub: string };
       }
       const secret = new TextEncoder().encode(this.config.getOrThrow<string>('SUPABASE_JWT_SECRET'));
-      return (await jwtVerify(token, secret, { ...opts, algorithms: ['HS256'] })).payload.sub!;
+      const { payload } = await jwtVerify(token, secret, { ...opts, algorithms: ['HS256'] });
+      if (!payload.sub) throw new Error('no sub');
+      return payload as Record<string, unknown> & { sub: string };
     } catch {
       throw new UnauthorizedException();
     }
